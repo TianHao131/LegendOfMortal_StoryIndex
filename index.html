@@ -772,6 +772,9 @@ else search();
 .story-sidebar{display:grid;gap:12px;min-width:0}
 .story-sidebar>details>summary{cursor:pointer;color:var(--gold);font-weight:700}
 .story-sidebar>details[open]>summary{margin-bottom:8px}
+:is(.story-flow-pane,.story-sidebar>details,.story-filters)>summary{list-style-position:inside;border:1px solid var(--line);border-radius:7px;background:var(--lift);padding:5px 9px}
+:is(.story-flow-pane,.story-sidebar>details,.story-filters)>summary:hover{border-color:var(--gold)}
+:is(.story-flow-pane,.story-sidebar>details,.story-filters)>summary:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .flow-viewport{height:clamp(420px,72vh,760px);touch-action:none}
 .flow-head{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 .flow-zoom{display:flex;gap:5px}
@@ -838,6 +841,9 @@ else search();
 .story-text{min-width:0}
 .story-lookup-action{float:right;margin:0 0 5px 12px;padding:3px 8px;font-size:12px;line-height:1.5;white-space:nowrap}
 .story-toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:40;max-width:min(520px,calc(100vw - 32px));padding:9px 15px;border:1px solid var(--line);border-radius:8px;background:var(--lift);color:var(--text);box-shadow:0 5px 20px #0005;font-size:13px;text-align:center;overflow-wrap:anywhere}
+.story-text:has(>.story-line-notice){position:relative}
+.story-line-notice{position:absolute;top:0;right:0;z-index:2;box-sizing:border-box;max-width:100%;padding:5px 9px;border:1px solid var(--line);border-radius:6px;background:var(--lift);color:var(--gold);box-shadow:0 3px 10px #0005;font-size:12px;line-height:1.5;pointer-events:none}
+.story-line-notice:empty{opacity:0}
 @container (max-width:420px){.story-lookup-action{float:none;display:block;margin:0 0 6px auto}}
 .story-speaker{font-weight:700;color:#f1cc88;font-size:14px}
 .story-line.narration .story-speaker,.story-line.narration .story-words{color:#d1c6ca}
@@ -1009,12 +1015,11 @@ else search();
   .story-sidebar>details[open]>.story-branches{
     animation:index-appear 150ms ease-out;
   }
-  .story-line.speaker-line-focus,
-  .story-branch-focus,
-  .route-side .route-selected{
+  .story-location-pulse,
+  .route-side .route-location-pulse{
     animation:index-location-highlight 700ms ease-out;
   }
-  .route-node.route-selected::before{
+  .route-node.route-location-pulse::before{
     animation:index-route-highlight 600ms ease-out;
   }
   nav button,.result-open,.catalog-card button,.reference-list button,
@@ -1076,6 +1081,84 @@ else search();
   const stateReader={event:-1,script:-1,mode:'talk',filters:new Map(),path:0,focusRow:-1,lookup:null,requirements:null,graphKey:''};
   let searchOrigin=null;
   let storyToastTimer;
+  let storyLocationFrame=0,storyLocationPulse=null;
+  const storyMotion=window.matchMedia('(prefers-reduced-motion: no-preference)');
+  function cancelStoryLocation(){
+    cancelAnimationFrame(storyLocationFrame);
+    storyLocationFrame=0;
+    storyLocationPulse?.classList.remove('story-location-pulse');
+    storyLocationPulse=null;
+  }
+  function storyLocationDelta(top,bottom,first,last,block){
+    if(block==='start') return top-first;
+    if(block==='center') return (top+bottom-first-last)/2;
+    if(top>=first&&bottom<=last||top<=first&&bottom>=last) return 0;
+    const larger=bottom-top>last-first;
+    if(top<first) return larger?bottom-last:top-first;
+    return larger?top-first:bottom-last;
+  }
+  function storyLocationScroller(target){
+    return target.closest('.story-log,.story-branches');
+  }
+  function storyViewportTop(){
+    return parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)||0;
+  }
+  function moveToStoryLocation(anchor,{block='center',pin=null,immediate=false}={},onArrive){
+    cancelStoryLocation();
+    if(!anchor?.getClientRects().length) return;
+    const steps=[];
+    function plan(container,delta){
+      const start=container.scrollTop;
+      const end=Math.max(0,Math.min(start+delta,container.scrollHeight-container.clientHeight));
+      if(Math.abs(end-start)>=1) steps.push({container,start,end});
+      return end-start;
+    }
+    const {top,bottom}=anchor.getBoundingClientRect();
+    let offset=0;
+    if(pin){
+      const scroller=storyLocationScroller(pin);
+      if(scroller) plan(scroller,pin.getBoundingClientRect().top-scroller.getBoundingClientRect().top-12);
+    } else {
+      const scroller=storyLocationScroller(anchor);
+      if(scroller){
+        const first=scroller.getBoundingClientRect().top+scroller.clientTop;
+        offset=plan(scroller,storyLocationDelta(top,bottom,first,first+scroller.clientHeight,block));
+      }
+    }
+    const page=document.scrollingElement;
+    const margin=parseFloat(getComputedStyle(anchor).scrollMarginTop)||0;
+    plan(page,storyLocationDelta(top-offset-margin,bottom-offset,storyViewportTop(),page.clientHeight,block));
+    const near=steps.length&&steps.every(({container,start,end})=>
+      Math.abs(end-start)<=Math.min(520,container.clientHeight*.85));
+    function move(progress){
+      for(const {container,start,end} of steps) container.scrollTop=start+(end-start)*progress;
+    }
+    if(immediate||!near||!storyMotion.matches){
+      move(1);
+      onArrive?.();
+      return;
+    }
+    const start=performance.now();
+    function tick(now){
+      storyLocationFrame=0;
+      if(!anchor.isConnected) return;
+      const progress=Math.min(1,(now-start)/200);
+      move(1-(1-progress)**3);
+      if(progress<1) storyLocationFrame=requestAnimationFrame(tick);
+      else onArrive?.();
+    }
+    storyLocationFrame=requestAnimationFrame(tick);
+  }
+  function pulseStoryLocation(target){
+    if(!storyMotion.matches||!target?.getClientRects().length) return;
+    const {top,bottom}=target.getBoundingClientRect();
+    const scroller=storyLocationScroller(target)?.getBoundingClientRect();
+    const first=Math.max(storyViewportTop(),scroller?.top??0);
+    const last=Math.min(document.documentElement.clientHeight,scroller?.bottom??Infinity);
+    if(Math.min(bottom,last)<=Math.max(top,first)) return;
+    target.classList.add('story-location-pulse');
+    storyLocationPulse=target;
+  }
   function hideStoryToast(){
     clearTimeout(storyToastTimer);
     $('story-toast').hidden=true;
@@ -1357,7 +1440,13 @@ else search();
       button.classList.toggle('route-dim',!found);
       if(found){count++;if(!first) first=button;}
     }
-    if(move&&q&&first) first.scrollIntoView({block:'nearest',inline:'center'});
+    if(move){
+      clearRoutePulse();
+      if(q&&first){
+        first.scrollIntoView({block:'nearest',inline:'center'});
+        playRoutePulse(first,routePulseRequest);
+      }
+    }
     $('route-status').textContent=q?'找到 '+count+' 个路线节点或事件标签。':routeHelp;
   }
   $('route-find').addEventListener('click',()=>routeSearch());
@@ -1519,7 +1608,31 @@ else search();
         return '<option value="'+i+'">'+esc(caption)+'</option>';
       }).join('')+'</select>'+button;
   }
+  let routePulseRequest=0,routePulseObserver,routePulseMarker,routePulseTimer;
+  function clearRoutePulse(){
+    routePulseRequest++;
+    routePulseObserver?.disconnect();
+    routePulseMarker?.classList.remove('route-location-pulse');
+    clearTimeout(routePulseTimer);
+  }
+  function playRoutePulse(button,request){
+    const motion=window.matchMedia('(prefers-reduced-motion: no-preference)');
+    if(request!==routePulseRequest||view.hidden||!motion.matches) return;
+    const observer=new IntersectionObserver(([entry])=>{
+      if(entry.intersectionRatio<.5) return;
+      observer.disconnect();
+      if(request!==routePulseRequest||view.hidden||!motion.matches) return;
+      clearTimeout(routePulseTimer);
+      routePulseMarker=button;
+      button.classList.add('route-location-pulse');
+      routePulseTimer=setTimeout(()=>button.classList.remove('route-location-pulse'),700);
+    },{threshold:.5});
+    routePulseObserver=observer;
+    observer.observe(button);
+    routePulseTimer=setTimeout(()=>observer.disconnect(),500);
+  }
   function selectRouteMarker(button){
+    clearRoutePulse();
     const previous=$('route-board').querySelector('.route-selected');
     previous?.classList.remove('route-selected');
     previous?.removeAttribute('aria-current');
@@ -1550,7 +1663,7 @@ else search();
     const button=$('route-board').querySelector(selector);
     if(!button) return;
     $('route-query').value='';
-    routeSearch();
+    routeSearch('',false);
     selectRouteMarker(button);
     const box=$('route-viewport');
     const [x,y]=node>=0?spots.get(node):sideSpots.get(eid);
@@ -1559,8 +1672,9 @@ else search();
     syncRouteRuler();
     $('route-year').value=routeYear='';
     $('route-status').textContent='已定位 · '+locationLabel(target);
-    view.scrollIntoView({block:'start'});
+    const request=routePulseRequest;
     button.focus({preventScroll:true});
+    moveToStoryLocation(view,{block:'start'},()=>playRoutePulse(button,request));
   }
   locator.addEventListener('change',event=>{
     if(event.target.id==='route-location-choice')
@@ -2068,21 +2182,23 @@ else search();
   function sceneWriteElement(id){
     return reader.querySelector('[data-story-change="'+CSS.escape(id)+'"]');
   }
-  function locateSceneWrite(id){
-    const row=sceneWriteElement(id);
-    if(!row) return;
+  function locateStoryBranch(row,anchor=row,{block='center',focus=true}={}){
+    if(!row) return false;
     highlightBranch(row);
-    row.focus({preventScroll:true});
-    row.scrollIntoView({block:'center',inline:'nearest'});
+    if(focus){
+      if(anchor===row&&!row.hasAttribute('tabindex')) row.tabIndex=-1;
+      anchor.focus({preventScroll:true});
+    }
+    moveToStoryLocation(anchor,{block},()=>pulseStoryLocation(row));
+    return true;
+  }
+  function locateSceneWrite(id){
+    return locateStoryBranch(sceneWriteElement(id));
   }
   function locateLocalTarget(type,id){
     const row=$('story-local-list').querySelector('[data-local-'+type+'="'+CSS.escape(id)+'"]');
-    if(!row) return;
-    highlightBranch(row);
-    const anchor=row.querySelector('button[data-reader-locate],button[data-flow-source]')||row;
-    if(!anchor.hasAttribute('tabindex')&&anchor===row) row.tabIndex=-1;
-    anchor.focus({preventScroll:true});
-    anchor.scrollIntoView({block:'center',inline:'nearest'});
+    const anchor=row?.querySelector('button[data-reader-locate],button[data-flow-source]')||row;
+    return locateStoryBranch(row,anchor);
   }
 
   const branchFilterCache=new WeakMap();
@@ -2322,6 +2438,32 @@ else search();
     $('story-filter-clear').disabled=!stateReader.filters.size&&!stateReader.path&&!focused;
     $('story-filter-notice').textContent=message;
   }
+  function captureStoryFilterState(){
+    const current=$('story-filter-current');
+    const fields=$('story-filter-grid').querySelectorAll('select[data-story-filter]');
+    return {values:new Map(Array.from(fields,field=>[field.dataset.storyFilter,field.value])),
+      path:current.hidden?'':current.textContent};
+  }
+  function storyFilterChanges(previous,editedGroup){
+    const panel=$('story-filters'),current=$('story-filter-current');
+    const currentText=current.hidden?'':current.textContent,currentContent=current.firstChild;
+    const fields=$('story-filter-grid').querySelectorAll('select[data-story-filter]');
+    const changed=Array.from(fields).filter(field=>field.dataset.storyFilter!==editedGroup&&
+      field.value!==(previous.values.get(field.dataset.storyFilter)??''));
+    return ()=>{
+      if(panel.hidden||!panel.open||!window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
+      const targets=currentText&&currentText!==previous.path&&!current.hidden&&current.firstChild===currentContent?
+        [...changed,current]:changed;
+      for(const target of targets){
+        if(!target.isConnected) continue;
+        target.getAnimations().find(animation=>animation.id==='story-filter-change')?.cancel();
+        const pulse=target.animate([
+          {boxShadow:'inset 0 0 0 2px rgb(237 200 129 / .62)',backgroundColor:'rgb(237 200 129 / .2)'},{}
+        ],{duration:160,easing:'ease-out'});
+        pulse.id='story-filter-change';
+      }
+    };
+  }
   function matchesReaderPath(scene,pid){
     const focus=scene.paths[stateReader.path];
     const path=scene.paths[pid];
@@ -2373,8 +2515,10 @@ else search();
   function lookupRequirementButton(rid,pid){
     const lookup=stateReader.lookup;
     if(!lookup||lookup.rid!==rid||lookup.pid!==pid||lookup.mode!==stateReader.mode) return '';
+    const common=lookup.mode==='talk'&&scenes[stateReader.script].paths[pid]?.length===0;
     return '<button type="button" class="story-lookup-action" data-story-requirements="'+rid+
-      '" data-story-requirement-path="'+pid+'" aria-label="查看此句的差分要求">差分要求</button>';
+      '" data-story-requirement-path="'+pid+'" aria-label="查看此句的差分要求">差分要求</button>'+
+      (common?'<span class="story-line-notice" role="status"></span>':'');
   }
   function lineHTML(rid,person,pid){
     const [key]=rows[rid], [name,type]=speaker(rid,person);
@@ -2478,6 +2622,7 @@ else search();
   }
   function chooseScene(sid){
     if(!Number.isInteger(sid)||sid<0||sid>=scenes.length) return;
+    cancelStoryLocation();
     stateReader.script=sid;
     stateReader.lookup=null;
     stateReader.requirements=null;
@@ -2508,6 +2653,7 @@ else search();
     chooseScene(sid);
   }
   function hideReader(){
+    cancelStoryLocation();
     searchOrigin=null;
     $('story-search-preview').hidden=true;
     reader.hidden=true;
@@ -2545,25 +2691,26 @@ else search();
       }
     }
     if(redraw){renderFilters();renderLog();}
-    highlightReaderLine(rid,path,true);
+    return highlightReaderLine(rid,path,{includeCondition:true});
   }
-  function highlightReaderLine(rid,pid,includeCondition=false,showFilters=false){
+  function highlightReaderLine(rid,pid,{includeCondition=false,showFilters=false,deferLocation=false,onArrive}={}){
     const log=$('story-log');
     const target=log.querySelector('[data-story-row="'+rid+'"][data-story-path="'+pid+'"]');
     if(!target) return false;
     log.querySelector('.speaker-line-focus')?.classList.remove('speaker-line-focus');
     target.classList.add('speaker-line-focus');
+    if(deferLocation) return true;
     log.focus({preventScroll:true});
     const divider=target.previousElementSibling;
     const anchor=includeCondition&&divider?.classList.contains('story-divider')?divider:target;
-    if(showFilters&&!$('story-filters').hidden){
-      log.scrollTop+=anchor.getBoundingClientRect().top-log.getBoundingClientRect().top-12;
-      $('story-filter-grid').scrollTop=0;
-      $('story-filters').scrollIntoView({block:'start',inline:'nearest'});
-    } else anchor.scrollIntoView({block:'center',inline:'nearest'});
+    const filters=showFilters&&!$('story-filters').hidden?$('story-filters'):null;
+    moveToStoryLocation(filters||anchor,filters?{block:'start',pin:anchor}:{},()=>{
+      pulseStoryLocation(target);
+      onArrive?.();
+    });
     return true;
   }
-  function focusReaderLine(rid,pid,mode='talk'){
+  function focusReaderLine(rid,pid,mode='talk',deferLocation=false){
     const scene=scenes[stateReader.script];
     const row=mode==='talk'?(scene.talk.find(line=>line[0]===rid&&line[2]===pid)||scene.talk.find(line=>line[0]===rid)):undefined;
     const path=row?row[2]:0;
@@ -2576,15 +2723,34 @@ else search();
     stateReader.filters.clear();
     $('story-filters').open=false;
     renderFilters();renderLog();
-    if(!highlightReaderLine(rid,path)) jumpToResults();
+    const found=highlightReaderLine(rid,path,{deferLocation});
+    if(!found&&!deferLocation) jumpToResults();
+    return found;
   }
-  function showStoryRequirements(rid,pid){
+  let storyLineNoticeTimer;
+  function showCommonStoryNotice(button){
+    const notice=button.nextElementSibling,duration=2800;
+    clearTimeout(storyLineNoticeTimer);
+    notice.textContent='共同段落，无差分要求';
+    const target=button.getBoundingClientRect(),log=$('story-log').getBoundingClientRect();
+    const roomBelow=Math.min(window.innerHeight,log.bottom)-target.bottom;
+    const roomAbove=target.top-Math.max(0,log.top);
+    const gap=6,height=notice.offsetHeight;
+    const top=roomBelow>=height+gap||roomBelow>=roomAbove?target.bottom+gap:target.top-height-gap;
+    notice.style.top=(top-button.parentElement.getBoundingClientRect().top)+'px';
+    for(const animation of notice.getAnimations()) animation.cancel();
+    if(window.matchMedia('(prefers-reduced-motion: no-preference)').matches){
+      notice.animate([{opacity:0},{opacity:1,offset:.06},{opacity:1,offset:.93},{opacity:0}],duration);
+    }
+    storyLineNoticeTimer=setTimeout(()=>{notice.textContent='';},duration);
+  }
+  function showStoryRequirements(rid,pid,button){
     const scene=scenes[stateReader.script],lookup=stateReader.lookup;
     if(!lookup||lookup.rid!==rid||lookup.pid!==pid||lookup.mode!==stateReader.mode) return;
     const row=lookup.mode==='talk'?scene.talk.find(line=>line[0]===rid&&line[2]===pid):undefined;
     if(!row){showStoryToast('该文本暂无差分条件记录');return;}
+    if(scene.paths[pid]?.length===0){showCommonStoryNotice(button);return;}
     applyStoryRequirements(pid,rid);
-    highlightReaderLine(rid,pid,false,true);
   }
   function showWriteRequirements(button){
     const card=button.closest('.story-write-line');
@@ -2614,6 +2780,7 @@ else search();
   function applyStoryRequirements(pid,rid,requirements=null){
     const scene=scenes[stateReader.script];
     const selection=storyPathSelection(scene,pid,requirements?.tags);
+    const previousFilters=captureStoryFilterState();
     hideStoryToast();
     stateReader.mode='talk';
     stateReader.path=scene.paths[pid]?pid:0;
@@ -2626,10 +2793,16 @@ else search();
       selection.path.length?'已选中对应的分支条件。':'';
     renderFilters(message);renderLog(true);
     $('story-filter-grid').scrollTop=0;
-    panel.scrollIntoView({block:'start',inline:'nearest'});
+    const onArrive=storyFilterChanges(previousFilters);
+    if(rid>=0&&highlightReaderLine(rid,pid,{showFilters:true,onArrive})) return;
+    moveToStoryLocation(panel,{block:'start'},onArrive);
+  }
+  function focusSearchPreview(){
+    $('story-search-back').focus({preventScroll:true});
+    moveToStoryLocation(reader,{block:'start'});
   }
   function openSearchHit(button,rid=Number(button.dataset.searchHit),sid=Number(button.dataset.hitScript),
-    requested=Number(button.dataset.hitEvent),path){
+    requested=Number(button.dataset.hitEvent),path,deferLocation=false){
     const scene=scenes[sid], meta=data.scriptMeta[sid];
     const eid=requested>=0 ? requested : meta.events[0]??-1;
     const event=catalog[eid];
@@ -2639,13 +2812,10 @@ else search();
     $('story-search-context').textContent=[
       event?.title||title(sid),event?.when||meta.times.join(' / ')||'时间待核',scripts[sid][0]
     ].filter(Boolean).join(' · ');
-    if(rid>=0) focusReaderLine(rid,path??match?.[2]??0,match?'talk':'other');
-    else {
-      stateReader.path=0;
-      renderFilters();renderLog();
-      $('story-search-back').focus({preventScroll:true});
-      reader.scrollIntoView({block:'start'});
-    }
+    if(rid>=0) return focusReaderLine(rid,path??match?.[2]??0,match?'talk':'other',deferLocation);
+    stateReader.path=0;
+    renderFilters();renderLog();
+    if(!deferLocation) focusSearchPreview();
   }
   $('story-search-back').addEventListener('click',()=>{
     const origin=searchOrigin;
@@ -2699,6 +2869,7 @@ else search();
     const field=event.target.closest('select[data-story-filter]');
     if(!field||field.disabled) return;
     const group=field.dataset.storyFilter;
+    const previous=captureStoryFilterState();
     if(stateReader.path){
       for(const [parentGroup,parent] of storyPathSelection(scenes[stateReader.script],stateReader.path).values){
         if(!stateReader.filters.has(parentGroup)) stateReader.filters.set(parentGroup,parent);
@@ -2711,19 +2882,22 @@ else search();
     [...$('story-filter-grid').querySelectorAll('select[data-story-filter]')].find(candidate=>
       candidate.dataset.storyFilter===group
     )?.focus({preventScroll:true});
+    storyFilterChanges(previous,group)();
   });
   $('story-filter-clear').addEventListener('click',event=>{
     event.preventDefault();
+    const previous=captureStoryFilterState();
     stateReader.filters.clear();stateReader.path=0;stateReader.focusRow=-1;stateReader.lookup=null;
     stateReader.requirements=null;
     renderFilters('已清除全部分支筛选。');renderLog();
+    storyFilterChanges(previous)();
   });
   document.addEventListener('click',event=>{
     const button=event.target.closest('button');
     if(!button) return;
     const d=button.dataset;
     if(d.storyRequirements!==undefined){
-      showStoryRequirements(Number(d.storyRequirements),Number(d.storyRequirementPath));
+      showStoryRequirements(Number(d.storyRequirements),Number(d.storyRequirementPath),button);
     } else if(d.storyTargetRequirements!==undefined){
       showTargetRequirements(button);
     } else if(d.storyWriteRequirements!==undefined){
@@ -2749,8 +2923,7 @@ else search();
       const sid=Number(d.flowSource);
       if(sid!==stateReader.script) chooseScene(sid);
       const row=sidebar.querySelector('[data-branch-'+d.flowSection+'="'+d.flowIndex+'"]');
-      highlightBranch(row);
-      row?.scrollIntoView({block:'nearest'});
+      locateStoryBranch(row,row,{block:'nearest',focus:false});
     } else if(d.storyChangeLocate!==undefined){
       locateSceneWrite(d.storyChangeLocate);
     } else if(d.readerLocate!==undefined){
@@ -3190,17 +3363,18 @@ else search();
       else {
         const pid=Number(d.flagPath);
         const check=d.flagCheck!==undefined&&pid>0;
-        openSearchHit(button,Number(d.flagRow),Number(d.flagHit),Number(d.flagEvent),check?0:pid);
-        if(d.flagWrite!==undefined) locateSceneWrite(d.flagWrite);
+        const hasWrite=d.flagWrite!==undefined;
+        const found=openSearchHit(button,Number(d.flagRow),Number(d.flagHit),Number(d.flagEvent),check?0:pid,hasWrite||check);
+        if(hasWrite&&!locateSceneWrite(d.flagWrite)){
+          const focused=$('story-log').querySelector('.speaker-line-focus');
+          if(found&&focused) highlightReaderLine(Number(focused.dataset.storyRow),Number(focused.dataset.storyPath));
+          else focusSearchPreview();
+        }
         if(check){
           const selector='[data-story-condition="'+pid+'"]';
           const row=$('story-local-list').querySelector(selector)||$('story-exits').querySelector(selector);
-          if(row){
-            highlightBranch(row);
-            const panel=row.closest('.story-branches');
-            panel.scrollTop+=row.getBoundingClientRect().top-panel.getBoundingClientRect().top-6;
-          }
-          locateReaderBranch(pid);
+          highlightBranch(row);
+          if(!locateReaderBranch(pid)&&!locateStoryBranch(row)) focusSearchPreview();
         }
       }
     });
@@ -3279,13 +3453,9 @@ else search();
       else {
         const sid=Number(d.endingScene),ending=Number(d.endingIndex);
         if(!scenes[sid]?.endings[ending]) return;
-        openSearchHit(button,-1,sid,Number(d.endingEvent));
+        openSearchHit(button,-1,sid,Number(d.endingEvent),undefined,true);
         const row=$('story-exits').querySelector('[data-branch-ending="'+ending+'"]');
-        if(!row) return;
-        highlightBranch(row);
-        row.tabIndex=-1;
-        row.focus({preventScroll:true});
-        row.scrollIntoView({block:'center',inline:'nearest'});
+        if(!locateStoryBranch(row)) focusSearchPreview();
       }
     });
     return {view,detail,entries,select:selectEnding};
@@ -3367,11 +3537,9 @@ else search();
       if(!button) return;
       const d=button.dataset,sid=Number(d.achievementScene),index=Number(d.achievementIndex);
       if(!achievementTriggersFor(sid)[index]) return;
-      openSearchHit(button,-1,sid,Number(d.achievementEvent));
+      openSearchHit(button,-1,sid,Number(d.achievementEvent),undefined,true);
       const row=$('story-exits').querySelector('[data-branch-achievement="'+index+'"]');
-      if(!row) return;
-      highlightBranch(row);row.tabIndex=-1;row.focus({preventScroll:true});
-      row.scrollIntoView({block:'center',inline:'nearest'});
+      if(!locateStoryBranch(row)) focusSearchPreview();
     });
     return {view,detail,entries,select:selectAchievement};
   }
@@ -3535,10 +3703,10 @@ else search();
       const d=button.dataset;
       if(d.conditionSelect!==undefined) selectCondition(Number(d.conditionSelect));
       else {
-        openSearchHit(button,-1,Number(d.conditionScene),Number(d.conditionEvent));
-        if(d.conditionPath!==undefined) locateLocalTarget('path',d.conditionPath);
-        else if(d.conditionOption!==undefined) locateLocalTarget('option',d.conditionOption);
-        else if(d.conditionWrite!==undefined) locateLocalTarget('write',d.conditionWrite);
+        const target=Object.entries({path:d.conditionPath,option:d.conditionOption,write:d.conditionWrite})
+          .find(([,id])=>id!==undefined);
+        openSearchHit(button,-1,Number(d.conditionScene),Number(d.conditionEvent),undefined,!!target);
+        if(target&&!locateLocalTarget(...target)) focusSearchPreview();
       }
     });
     return {view,detail,select(i,context){source=context??null;selectCondition(i);}};
@@ -4064,6 +4232,24 @@ else search();
     position=event.state.position;
     restorePosition(snapshots.get(position));
     back.disabled=position===0;
+  });
+
+  function openLinkedStoryLocation(){
+    const link=new URLSearchParams(location.hash.slice(1));
+    const rid=lookup.get(link.get('text'));
+    const sid=scriptIds.get(link.get('scene')?.toLowerCase());
+    const scene=scenes[sid];
+    if(!scene||!(scene.talk.some(([row])=>row===rid)||scene.other.includes(rid))) return;
+    const code=link.get('event');
+    const eid=code?catalog.findIndex(event=>event.id===code&&event.scripts.includes(sid)):-1;
+    if(state.tab!=='search') openTab('search');
+    if(state.mode!=='line'||state.index!==rid) clickAction('line',rid,false);
+    const origin=$('results').querySelector('[data-search-hit="'+rid+'"][data-hit-script="'+sid+'"]');
+    openSearchHit(origin,rid,sid,eid);
+  }
+  openLinkedStoryLocation();
+  window.addEventListener('hashchange',()=>{
+    if(history.state?.lomIndex!==historyId) openLinkedStoryLocation();
   });
 })();
 </script>
