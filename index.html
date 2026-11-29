@@ -863,14 +863,16 @@ else search();
 .story-branch button{white-space:normal;text-align:left;font-size:14px;padding:4px 7px}
 .story-branch small{display:block;color:var(--muted);margin-top:3px}
 .story-branch h4{margin:0 0 4px;font-size:14px}
+.story-branch.story-branch-tree{padding:0;border:0}
+.story-branch-tree>small{margin:0 0 5px}
 .story-tree-groups,.story-tree-results{display:grid;gap:6px;margin:0;padding:0;list-style:none}
-.story-tree-groups>li,.story-tree-results>li{min-width:0}
-.story-tree-groups>li+li{border-top:1px solid var(--line);padding-top:6px}
-.story-tree-kind{display:block;margin:0 0 4px;color:var(--gold);font-size:12px;font-weight:600}
-.story-tree-results{border-inline-start:1px solid var(--line);padding-inline-start:7px}
+.story-tree-group{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--inset)}
+.story-tree-group:has(>.story-tree-number){grid-template-columns:max-content minmax(0,1fr);column-gap:8px}
+.story-tree-group-body,.story-tree-results>li{min-width:0}
+.story-tree-number{padding-top:4px;align-self:start;color:var(--gold);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.story-tree-kind{display:block;margin:0 0 3px;padding-top:4px;color:var(--gold);font-size:12px;font-weight:600}
+.story-tree-results{gap:4px}
 .story-tree-row{min-width:0;padding:4px;border-radius:4px;font-size:13px}
-.story-tree-row.story-tree-numbered{position:relative;padding-inline-start:1.9em}
-.story-tree-number{position:absolute;inset-inline-start:4px;color:var(--gold);font-weight:600;font-variant-numeric:tabular-nums}
 .story-tree-row[data-current-path]{background:rgba(241,204,136,.1);box-shadow:inset 2px 0 var(--gold)}
 .story-branch .story-tree-quote{display:inline-block;margin:3px 0 0;font-size:12px}
 .story-tree-detail{color:var(--muted);font-size:.9em}
@@ -882,7 +884,9 @@ else search();
 :is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children)>summary::before{content:"";display:inline-block;width:.62em;height:.68em;margin-inline-end:.52em;vertical-align:.03em;background-color:#aca2aa;clip-path:polygon(13% 3%,100% 50%,13% 97%);transform:rotate(0deg)}
 :is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children)[open]>summary::before{background-color:#f1cc88;transform:rotate(90deg)}
 @media(forced-colors:active){:is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children)>summary::before,:is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children)[open]>summary::before{forced-color-adjust:none;background-color:ButtonText}}
-.story-tree-children>.story-tree-groups{margin:6px 0 0;padding-inline-start:5px}
+.story-tree-children>.story-tree-groups{margin:5px 0 0;padding-inline-start:5px;border-inline-start:1px solid var(--line)}
+.story-tree-children .story-tree-group{padding:3px 5px;background:var(--panel)}
+.story-tree-children .story-tree-number{font-size:12px}
 .story-branch .story-option{display:inline-block;max-width:100%;padding:3px 9px;border:1px solid #667d99;border-radius:12px;background:#293446;color:var(--link);line-height:1.45;text-decoration:none;overflow-wrap:anywhere}
 .story-branch button.story-option:is(:hover,:focus-visible){border-color:var(--gold);background:#35445b}
 .story-option-note{color:var(--muted);font-size:.85em}
@@ -2137,26 +2141,29 @@ else search();
     });
     if(!root.groups.size) return '';
 
-    function renderGroups(groups){
-      let branchNumber=0;
-      return '<ul class="story-tree-groups" role="list">'+[...groups.values()].map(results=>{
-        const kind=scene.tags[results[0].tag][2],numbered=kind==='条件';
-        const heading=numbered?'':'<span class="story-tree-kind">'+esc(kind==='选项'?'可选项':kind)+'</span>';
+    function renderGroups(groups,nested=false){
+      const numbered=!nested||groups.size>1;
+      return '<ul class="story-tree-groups" role="list">'+[...groups.values()].map((results,i)=>{
+        const kind=scene.tags[results[0].tag][2];
+        const number=numbered?'<span class="story-tree-number">'+(i+1)+'.</span>':'';
+        const heading=kind==='条件'||!numbered?'':'<span class="story-tree-kind">'+esc(kind==='选项'?'可选项':kind)+'</span>';
         const rows=results.map(({key,tag,pid,option,groups:children})=>{
-          const number=numbered?'<span class="story-tree-number">'+(++branchNumber)+'.</span>':'';
           const count=counts.get(pid)||0;
           const pathAttrs=pid===undefined?'':' data-story-condition="'+pid+'" data-local-path="'+pid+'"';
           const optionAttrs=option?' data-local-option="'+option.menu+':'+tag+'"':'';
           const content=option?menuOptionHTML(sid,option.parent,tag,option.menu):storyPathStepHTML(sid,tag)+
             (count?' <button type="button" class="story-tree-quote" data-reader-locate="'+pid+'">定位对白 · '+count+' 句</button>':'');
-          const subtree=children.size?'<details class="story-tree-children"><summary>后续分支</summary>'+renderGroups(children)+'</details>':'';
-          return '<li><div class="story-tree-row'+(numbered?' story-tree-numbered':'')+'" data-story-tree-step="'+key+'"'+pathAttrs+optionAttrs+'>'+number+content+'</div>'+subtree+'</li>';
+          const childKind=children.size===1?scene.tags[children.values().next().value[0].tag][2]:'';
+          const disclosure=childKind==='条件'?'后续判定':childKind==='选项'?'后续选项':childKind==='掷骰'?'后续掷骰':'后续分支';
+          const subtree=children.size?'<details class="story-tree-children"><summary>'+disclosure+'</summary>'+renderGroups(children,true)+'</details>':'';
+          return '<li><div class="story-tree-row" data-story-tree-step="'+key+'"'+pathAttrs+optionAttrs+'>'+content+'</div>'+subtree+'</li>';
         }).join('');
-        return '<li>'+heading+'<ul class="story-tree-results" role="list">'+rows+'</ul></li>';
+        return '<li class="story-tree-group">'+number+'<div class="story-tree-group-body">'+heading+
+          '<ul class="story-tree-results" role="list">'+rows+'</ul></div></li>';
       }).join('')+'</ul>';
     }
     const common=counts.get(0);
-    return '<div class="story-branch" role="group" aria-label="场景内分支树">'+
+    return '<div class="story-branch story-branch-tree" role="group" aria-label="场景内分支树">'+
       (common?'<small>共通对白 '+common+' 句</small>':'')+renderGroups(root.groups)+'</div>';
   }
   function markStoryBranchTree(path){
