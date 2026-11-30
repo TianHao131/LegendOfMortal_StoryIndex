@@ -873,6 +873,14 @@ else search();
 .story-tree-kind{display:block;margin:0 0 3px;padding-top:4px;color:var(--gold);font-size:12px;font-weight:600}
 .story-tree-results{gap:4px}
 .story-tree-row{min-width:0;padding:4px;border-radius:4px;font-size:13px}
+.story-tree-row:has(>.story-tree-writes){display:flex;align-items:flex-start;flex-wrap:wrap;gap:5px 16px}
+.story-tree-result{flex:1 1 auto;min-width:0}
+.story-tree-row>.story-tree-writes{flex:0 1 auto;max-width:min(100%,24rem);margin-inline-start:auto}
+.story-tree-writes>li{overflow-wrap:anywhere}
+.story-tree-writes>li.story-write-location{padding:0}
+.story-tree-writes button.linklike{font:inherit;padding:0}
+.story-tree-writes>li.story-branch-focus{background:#44362e;outline:1px solid var(--gold);border-radius:4px}
+@media(max-width:640px){.story-tree-result,.story-tree-row>.story-tree-writes{flex-basis:100%}.story-tree-row>.story-tree-writes{max-width:100%;margin-inline-start:0}}
 .story-tree-row[data-current-path]{background:rgba(241,204,136,.1);box-shadow:inset 2px 0 var(--gold)}
 .story-branch .story-tree-quote{display:inline-block;margin:3px 0 0;font-size:12px}
 .story-tree-detail{color:var(--muted);font-size:.9em}
@@ -1774,11 +1782,23 @@ else search();
     if(sid>=0&&sid!==stateReader.script) chooseScene(sid);
     if(scroll) jumpToResults();
   }
+  // These scripts read GetCurrentTravelScript and jump to its result.
+  const travelForwarders=new Set(["ch2_2_3_1_travel","ch2_2_4_1_travel","ch3_15_travel","ch3_2_3_1_travel","ch4_7_6_travel","ch5_4_7_4_2_travel","ch5_6_2_7_travel","ch6_3_2_travel","s2501_01_travel","s2504_03_travel","s2504_04_travel","s2901_02_travel","s2901_05_travel"]);
+  const travelRoutes=scenes.flatMap((scene,origin)=>scene.exits.flatMap(edge=>{
+    const [relay,,,,destination]=edge;
+    const forwards=relay>=0&&travelForwarders.has(scripts[relay][0].toLowerCase());
+    return forwards&&destination>=0&&destination!==relay?[{origin,relay,destination,edge}]:[];
+  }));
+  const travelRouteByExit=new Map(travelRoutes.map(route=>[route.edge,route]));
+  const travelOriginLabel=route=>'从「'+title(route.origin)+'」出发时';
+
   function exitDestinations(edge){
     const [target,,kind,mission,travel,pool,missionCode]=edge;
     const links=[];
-    if(target>=0) links.push({scene:target, transition:kind, label:kind+' → '+title(target), note:scripts[target][0]});
-    if(travel>=0&&travel!==target)
+    const route=travelRouteByExit.get(edge);
+    if(target>=0) links.push({scene:target, transition:kind, label:kind+' → '+title(target), note:scripts[target][0],
+      fallback:route?'经地图行旅':''});
+    if(travel>=0&&travel!==target&&!route)
       links.push({scene:travel, transition:'行旅脚本', label:'行旅脚本 → '+title(travel), note:scripts[travel][0]});
     if(mission>=0&&(kind==='回到自由行动'||!links.length))
       links.push({event:mission, label:catalog[mission].title, note:kind==='回到自由行动'?'回到自由行动 · '+missionCode:'任务接续 · '+missionCode});
@@ -1797,7 +1817,7 @@ else search();
       const entry=scenes[start];
       const pair=entry.incoming.find(([prev,edge])=>
         scenes[prev].exits[edge][1]>0&&
-        new Set(scenes[prev].exits.flatMap(x=>[x[0],x[4]]).filter(x=>x>=0)).size>=2);
+        new Set(scenes[prev].exits.flatMap(exitDestinations).map(link=>link.scene).filter(target=>target!==undefined)).size>=2);
       if(pair&&(e?.kind==='地点分支'||!e)) parent=pair[0];
     }
     const main=new Set([parent,start,...eventGroup].filter(i=>i>=0));
@@ -1806,6 +1826,12 @@ else search();
         for(const link of exitDestinations(edge)) if(link.scene!==undefined) main.add(link.scene);
       }
       start=parent;
+    }
+    for(const {origin,relay,destination} of travelRoutes){
+      if(main.has(origin)||main.has(relay)){
+        main.add(relay);
+        main.add(destination);
+      }
     }
     return {main,start,owned:new Set(e?.scripts||[sid])};
   }
@@ -1969,9 +1995,12 @@ else search();
         const key=link.scene??JSON.stringify([s,section,link.event,link.label,link.note]);
         if(!nodes.has(key)) nodes.set(key,link.scene===undefined?{...link,source:s,section,index}:null);
         if(!links.has(key)) links.set(key,new Map());
-        links.get(key).set(pid,edgePath(s,pid)||'直接接续');
+        links.get(key).set(pid,edgePath(s,pid)||link.fallback||'直接接续');
       };
       scene.exits.forEach((edge,i)=>exitDestinations(edge).forEach(link=>add(link,edge[1],'exit',i)));
+      for(const route of travelRoutes){
+        if(route.relay===s) add({scene:route.destination,fallback:'继续行旅 · '+travelOriginLabel(route)},0);
+      }
       scene.endings.forEach(([pid,code,name],i)=>add({label:name,note:'结局 '+code},pid,'ending',i));
       outgoing.set(s,links);
     }
@@ -2063,19 +2092,25 @@ else search();
     const name=flagNames.get(key)||(talkOption?'当前对话选项'+Number(talkOption[1])+'记录':'');
     return flagChangeHTML(code,name,sets?'设为':'增减',value);
   }
-  function sceneWriteMarker(write,guard=''){
+  function branchHasLocalWrite(scene,pid,code){
+    const step=scene.paths[pid]?.at(-1);
+    return Boolean(localFlagKey(code)&&step!==undefined&&scene.tags[step][2]!=='选项');
+  }
+  function isSameFlagWrite(write,[pid,code,sets,value]){
+    return write.kind==='旗标'&&write.pid===pid&&write.code.toLowerCase()===code.toLowerCase()&&
+      write.action===(sets?'设为':'增减')&&String(write.value)===String(value);
+  }
+  function sceneWriteMarker(write,guard='',localIndex){
     const {id,code,name,action,value,kind,phase}=write;
-    return '<li class="story-write-location" data-story-change="'+id+'" tabindex="-1">'+
+    const local=localIndex===undefined?'':' data-local-write="'+localIndex+'"';
+    return '<li class="story-write-location" data-story-change="'+id+'"'+local+' tabindex="-1">'+
       flagChangeHTML(code,name,action,value,kind)+
       (guard?'<small>额外判定 '+guard+'</small>':'')+
       (phase==='source-pending'?'<small>原始指令待核</small>':'')+'</li>';
   }
   function optionFlagWritesHTML(sid,depth,writes,locations){
     if(!writes.length&&!locations.length) return '';
-    const items=writes.filter(([pid,code,sets,value])=>!locations.some(write=>
-      write.kind==='旗标'&&write.pid===pid&&write.code.toLowerCase()===code.toLowerCase()&&
-      write.action===(sets?'设为':'增减')&&String(write.value)===String(value)
-    )).map(([pid,code,sets,value])=>{
+    const items=writes.filter(row=>!locations.some(write=>isSameFlagWrite(write,row))).map(([pid,code,sets,value])=>{
       const guard=conditionPathHTML(sid,pid,depth);
       return '<li>'+localFlagWriteHTML(code,sets,value)+
         (guard?'<small>额外判定 '+guard+'</small>':'')+'</li>';
@@ -2083,7 +2118,7 @@ else search();
     items.push(...locations.map(write=>sceneWriteMarker(write,conditionPathHTML(sid,write.pid,depth))));
     return '<div class="story-option-flags">本选项下的变动<ul>'+items.join('')+'</ul></div>';
   }
-  function menuOptionHTML(sid,parent,tag,menu){
+  function menuOptionHTML(sid,parent,tag,menu,movedWrites){
     const scene=scenes[sid];
     const path=[...scene.paths[parent],tag];
     const matches=pid=>path.every((id,i)=>scene.paths[pid][i]===id);
@@ -2091,8 +2126,9 @@ else search();
     const {name,unlock}=menuOptionParts(label);
     const unlockHTML=unlock?' '+linkConditionCodes(unlock,sid):'';
     const locations=(flagWritesByScene.get(sid)||[]).filter(write=>write.optionId===menu+':'+tag);
-    const writes=optionFlagWritesHTML(sid,path.length,(scene.flagWrites||[]).filter(([pid])=>
-      optionForPath(scene,pid)?.id===menu+':'+tag),locations);
+    const writes=optionFlagWritesHTML(sid,path.length,(scene.flagWrites||[]).filter(([pid,code])=>
+      !branchHasLocalWrite(scene,pid,code)&&optionForPath(scene,pid)?.id===menu+':'+tag),
+      locations.filter(write=>!movedWrites.has(write.id)));
     const line=scene.talk.find(([,,pid])=>matches(pid));
     if(line){
       return '<button class="linklike story-option" type="button" data-reader-locate="'+line[2]+
@@ -2139,6 +2175,17 @@ else search();
       if(parent) addPath(prefix).pid=parent;
       for(const tag of tags) addPath([...prefix,tag]).option={parent,menu};
     });
+    const optionWrites=(flagWritesByScene.get(sid)||[]).filter(write=>write.target==='option');
+    const movedWrites=new Set();
+    (scene.flagWrites||[]).forEach((row,index)=>{
+      const [pid,code,sets,value]=row;
+      if(!branchHasLocalWrite(scene,pid,code)) return;
+      const node=addPath(scene.paths[pid]);
+      const indexed=optionWrites.find(write=>!movedWrites.has(write.id)&&isSameFlagWrite(write,row));
+      if(indexed) movedWrites.add(indexed.id);
+      (node.writes??=[]).push(indexed?sceneWriteMarker(indexed,'',index):
+        '<li data-local-write="'+index+'" tabindex="-1">'+localFlagWriteHTML(code,sets,value)+'</li>');
+    });
     if(!root.groups.size) return '';
 
     function renderGroups(groups,nested=false){
@@ -2147,16 +2194,17 @@ else search();
         const kind=scene.tags[results[0].tag][2];
         const number=numbered?'<span class="story-tree-number">'+(i+1)+'.</span>':'';
         const heading=kind==='条件'||!numbered?'':'<span class="story-tree-kind">'+esc(kind==='选项'?'可选项':kind)+'</span>';
-        const rows=results.map(({key,tag,pid,option,groups:children})=>{
+        const rows=results.map(({key,tag,pid,option,writes,groups:children})=>{
           const count=counts.get(pid)||0;
           const pathAttrs=pid===undefined?'':' data-story-condition="'+pid+'" data-local-path="'+pid+'"';
           const optionAttrs=option?' data-local-option="'+option.menu+':'+tag+'"':'';
-          const content=option?menuOptionHTML(sid,option.parent,tag,option.menu):storyPathStepHTML(sid,tag)+
+          const content=option?menuOptionHTML(sid,option.parent,tag,option.menu,movedWrites):storyPathStepHTML(sid,tag)+
             (count?' <button type="button" class="story-tree-quote" data-reader-locate="'+pid+'">定位对白 · '+count+' 句</button>':'');
           const childKind=children.size===1?scene.tags[children.values().next().value[0].tag][2]:'';
           const disclosure=childKind==='条件'?'后续判定':childKind==='选项'?'后续选项':childKind==='掷骰'?'后续掷骰':'后续分支';
           const subtree=children.size?'<details class="story-tree-children"><summary>'+disclosure+'</summary>'+renderGroups(children,true)+'</details>':'';
-          return '<li><div class="story-tree-row" data-story-tree-step="'+key+'"'+pathAttrs+optionAttrs+'>'+content+'</div>'+subtree+'</li>';
+          const rowContent=writes?'<div class="story-tree-result">'+content+'</div><ul class="story-flag-writes story-tree-writes" aria-label="本分支的旗标改动">'+writes.join('')+'</ul>':content;
+          return '<li><div class="story-tree-row" data-story-tree-step="'+key+'"'+pathAttrs+optionAttrs+'>'+rowContent+'</div>'+subtree+'</li>';
         }).join('');
         return '<li class="story-tree-group">'+number+'<div class="story-tree-group-body">'+heading+
           '<ul class="story-tree-results" role="list">'+rows+'</ul></div></li>';
@@ -2189,14 +2237,17 @@ else search();
     }
     if(!scene.cached) html.push('<p class="story-caption">本机脚本缓存缺少这一段的分支数据。</p>');
     const destinations=new Map();
+    const addDestination=(link,path)=>{
+      const key=link.scene!==undefined?'scene:'+link.scene:
+        link.event!==undefined?'event:'+link.event:JSON.stringify([link.label,link.note]);
+      if(!destinations.has(key)) destinations.set(key,{link,paths:[]});
+      destinations.get(key).paths.push(path);
+    };
     scene.exits.forEach((edge,i)=>{
       const [,pid,,mission,,pool,missionCode]=edge;
       const links=exitDestinations(edge);
       for(const link of links){
-        const key=link.scene!==undefined?'scene:'+link.scene:
-          link.event!==undefined?'event:'+link.event:JSON.stringify([link.label,link.note]);
-        if(!destinations.has(key)) destinations.set(key,{link,paths:[]});
-        const notes=[];
+        const route=travelRouteByExit.get(edge), notes=[];
         if(link.transition&&link.transition!=='接续') notes.push(link.transition);
         if(link.event!==undefined) notes.push(link.note);
         if(pool&&(link.scene!==undefined||link.event!==undefined)) notes.push('地点事件池 '+pool);
@@ -2204,10 +2255,15 @@ else search();
           notes.push('任务状态 '+(mission>=0?catalog[mission].title+' · ':'')+missionCode);
         if(links.length>1)
           notes.push('同一路径另含 '+links.filter(other=>other!==link).map(other=>other.label).join('、'));
-        destinations.get(key).paths.push('<li data-branch-exit="'+i+'" data-story-condition="'+pid+'">'+condition(pid)+
+        if(route) notes.push('行旅途中继续至 '+sceneLabel(route.destination));
+        addDestination(link,'<li data-branch-exit="'+i+'" data-story-condition="'+pid+'">'+condition(pid)+
           notes.map(note=>'<small>'+esc(note)+'</small>').join('')+'</li>');
       }
     });
+    for(const route of travelRoutes){
+      if(route.relay===sid) addDestination({scene:route.destination},
+        '<li>'+esc(travelOriginLabel(route))+'<small>执行已登记的行旅脚本</small></li>');
+    }
     for(const {link,paths} of destinations.values()){
       let heading;
       if(link.scene!==undefined)
@@ -2226,7 +2282,7 @@ else search();
       const name=achievementTitles.get(grant.code)||grant.code;
       html.push('<article class="story-branch" data-branch-achievement="'+i+'"><h4>成就 · <button type="button" class="linklike" data-open-name="成就_'+esc(grant.code)+'">'+esc(name)+'</button> · '+esc(grant.code)+'</h4><small>'+achievementGrantCondition(sid,grant)+'</small></article>');
     });
-    if(!scene.exits.length&&!scene.endings.length&&!achievementTriggersFor(sid).length&&scene.cached) html.push('<p class="story-caption">缓存中没有这一段的后续跳转。</p>');
+    if(!destinations.size&&!scene.endings.length&&!achievementTriggersFor(sid).length&&scene.cached) html.push('<p class="story-caption">缓存中没有这一段的后续跳转。</p>');
     const local=$('story-local-branches'), incoming=$('story-incoming');
     local.querySelector('summary').textContent='场景内分支（'+scene.local.length+' 条条件路径'+
       (scene.menus.length?' · '+scene.menus.length+' 组选项':'')+(scene.fights.length?' · '+scene.fights.length+' 条战斗记录':'')+'）';
@@ -2238,7 +2294,7 @@ else search();
     local.open=Boolean(tree);
     const localRows=tree?[tree]:[];
     const scriptWrites=(scene.flagWrites||[]).flatMap(([pid,code,sets,value],index)=>
-      localFlagKey(code)&&!optionForPath(scene,pid)?['<li class="story-local-write" data-local-write="'+index+
+      localFlagKey(code)&&!branchHasLocalWrite(scene,pid,code)&&!optionForPath(scene,pid)?['<li class="story-local-write" data-local-write="'+index+
         '" tabindex="-1">'+localFlagWriteHTML(code,sets,value)+'<small>'+condition(pid,'共通段落')+'</small></li>']:[]);
     if(scriptWrites.length) localRows.push('<details class="story-branch"><summary>局部旗标的脚本写入（'+
       scriptWrites.length+'）</summary><ul>'+scriptWrites.join('')+'</ul></details>');
@@ -2247,16 +2303,24 @@ else search();
     });
 
     const origins=new Map();
-    for(const [from,edge] of scene.incoming){
+    const addOrigin=(from,content)=>{
       if(!origins.has(from)) origins.set(from,[]);
+      origins.get(from).push('<li>'+content+'</li>');
+    };
+    for(const [from,edge] of scene.incoming){
       const path=conditionPathHTML(from,scenes[from].exits[edge][1]);
-      origins.get(from).push('<li>'+(path||'无额外分支条件记录')+'</li>');
+      addOrigin(from,path||'无额外分支条件记录');
+    }
+    const arriving=travelRoutes.filter(route=>route.destination===sid);
+    for(const route of arriving){
+      const path=conditionPathHTML(route.origin,route.edge[1]);
+      addOrigin(route.relay,esc(travelOriginLabel(route))+(path?'<small>'+path+'</small>':''));
     }
     const incomingRows=[...origins].map(([from,paths])=>
       '<article class="story-branch"><div class="story-branch-buttons"><button type="button" data-reader-scene="'+from+'">← '+esc(sceneLabel(from))+'</button></div>'+
       (paths.length>1?'<p class="story-exit-caption">满足任一组条件</p>':'')+
       '<ol class="story-exit-paths'+(paths.length===1?' single':'')+'">'+paths.join('')+'</ol></article>');
-    incoming.querySelector('summary').textContent='从哪里进入（'+origins.size+' 个事件 · '+scene.incoming.length+' 条路径）';
+    incoming.querySelector('summary').textContent='从哪里进入（'+origins.size+' 个事件 · '+(scene.incoming.length+arriving.length)+' 条路径）';
     $('story-exits').innerHTML=html.join('');
     $('story-local-list').innerHTML=localRows.join('')||'<p class="story-caption">暂无场景内分支记录。</p>';
     $('story-incoming-list').innerHTML=incomingRows.join('')||'<p class="story-caption">暂无来源片段记录。</p>';
@@ -2540,7 +2604,7 @@ else search();
   const storyPathStep=(sid,tag)=>'<span class="story-path-step">'+storyPathStepHTML(sid,tag)+'</span>';
   const wrapStoryPath=content=>'<span class="story-path-steps">'+content+'</span>';
   function storyPathStepsHTML(sid,path){
-    return wrapStoryPath(path.map(tag=>storyPathStep(sid,tag)).join(storyPathArrow));
+    return path.length?wrapStoryPath(path.map(tag=>storyPathStep(sid,tag)).join(storyPathArrow)):'';
   }
   function selectedStoryTrail(sid,selected,skips){
     if(!selected.length) return {steps:'',route:[]};
@@ -2604,7 +2668,7 @@ else search();
       return typeof tag==='number'||skips.has(tag)?[tag]:[];
     });
     const {steps,route}=focused?{
-      steps:selection.path.length?storyPathStepsHTML(stateReader.script,selection.path):'',route:selection.path
+      steps:storyPathStepsHTML(stateReader.script,selection.path),route:selection.path
     }:selectedStoryTrail(stateReader.script,selected,skips);
     const prefix=requirements?'到达此处的分支条件':focused?'到达此句的分支条件':route?.length?'当前路径':'当前筛选';
     const empty=focused?'本片段内无额外差分要求':'显示全部对白';
@@ -2778,7 +2842,7 @@ else search();
     for(const [rid,person,pid] of talk){
       if(pid!==path){
         const remaining=scene.paths[pid].filter(tag=>selectedStoryFilter(scene,scene.tags[tag][0])!==tag);
-        const label=pid?conditionTagsHTML(stateReader.script,remaining):'共通段落';
+        const label=pid?storyPathStepsHTML(stateReader.script,remaining):'共通段落';
         if(label) parts.push('<div class="story-divider">'+label+'</div>');
         path=pid;
       }
@@ -3768,10 +3832,12 @@ else search();
           const key=localFlagKey(code);
           if(!codes.has(key)||current!==sid&&!key.startsWith('a')) return;
           const option=optionForPath(scene,pid);
-          const locationKey=current+':'+(option?'option:'+option.id:'write:'+index);
+          const branchWrite=branchHasLocalWrite(scene,pid,code);
+          const optionOnly=option&&!branchWrite;
+          const locationKey=current+':'+(optionOnly?'option:'+option.id:'write:'+index);
           if(!locations.has(locationKey)){
-            const jump=option?locateButton(current,'option',option.id,'定位到写入选项'):
-              locateButton(current,'write',index,'定位到脚本写入');
+            const jump=optionOnly?locateButton(current,'option',option.id,'定位到写入选项'):
+              locateButton(current,'write',index,branchWrite?'定位到旗标改动处':'定位到脚本写入');
             const via=new Map();
             if(!option&&!pid&&current!==sid){
               for(const [from,edge] of scene.incoming){
