@@ -856,6 +856,10 @@ else search();
 .story-words{white-space:pre-wrap;line-height:1.65}
 .story-line details{font-size:12px;color:var(--muted);margin-top:4px}
 .story-line details summary{cursor:pointer}
+.story-log .story-dialogue-fold{padding:0;border:0;margin:0;min-width:0}
+.story-dialogue-fold>summary{--indent:min(calc(var(--fold-depth) * 1.15rem),26%);box-sizing:border-box;width:fit-content;max-width:calc(100% - var(--indent));margin:8px 0 3px var(--indent);padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);font-size:13px;line-height:1.5;overflow-wrap:anywhere;cursor:pointer}
+.story-dialogue-fold>summary:hover,.story-dialogue-fold>summary:focus-visible{border-color:var(--gold)}
+.story-dialogue-fold>summary:has(+.speaker-line-focus){border-color:var(--gold)}
 .story-divider{font-size:12px;color:var(--muted);margin:12px 0 3px;padding:0 2px;overflow-wrap:anywhere}
 .story-divider:has(+.speaker-line-focus){outline:1px solid var(--gold);outline-offset:-1px}
 .story-branches{display:grid;gap:6px;max-height:clamp(320px,58vh,620px);overflow:auto;padding-right:4px;scrollbar-color:var(--scroll-thumb) var(--scroll-track)}
@@ -894,11 +898,11 @@ else search();
 .story-tree-children{margin:3px 0 0}
 .story-tree-children>summary{width:fit-content;max-width:100%;padding:2px 6px;border:1px solid var(--line);border-radius:4px;background:var(--lift);cursor:pointer;color:var(--gold);font-size:12px}
 .story-tree-children>summary:hover{border-color:var(--gold)}
-:is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children)>summary{list-style:none}
-:is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children)>summary::-webkit-details-marker{display:none}
-:is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children)>summary::before{content:"";display:inline-block;width:.62em;height:.68em;margin-inline-end:.52em;vertical-align:.03em;background-color:#aca2aa;clip-path:polygon(13% 3%,100% 50%,13% 97%);transform:rotate(0deg)}
-:is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children)[open]>summary::before{background-color:#f1cc88;transform:rotate(90deg)}
-@media(forced-colors:active){:is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children)>summary::before,:is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children)[open]>summary::before{forced-color-adjust:none;background-color:ButtonText}}
+:is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children,.story-dialogue-fold)>summary{list-style:none}
+:is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children,.story-dialogue-fold)>summary::-webkit-details-marker{display:none}
+:is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children,.story-dialogue-fold)>summary::before{content:"";display:inline-block;width:.62em;height:.68em;margin-inline-end:.52em;vertical-align:.03em;background-color:#aca2aa;clip-path:polygon(13% 3%,100% 50%,13% 97%);transform:rotate(0deg)}
+:is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children,.story-dialogue-fold)[open]>summary::before{background-color:#f1cc88;transform:rotate(90deg)}
+@media(forced-colors:active){:is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children,.story-dialogue-fold)>summary::before,:is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children,.story-dialogue-fold)[open]>summary::before{forced-color-adjust:none;background-color:ButtonText}}
 .story-tree-children>.story-tree-groups{margin:5px 0 0;padding-inline-start:5px;border-inline-start:1px solid var(--line)}
 .story-tree-children .story-tree-group{padding:3px 5px;background:var(--panel)}
 .story-tree-children .story-tree-number{font-size:12px}
@@ -1051,14 +1055,31 @@ else search();
 .reference-subtype-options input{flex:none;width:15px;height:15px;min-width:15px;margin:0;padding:0;accent-color:var(--gold)}
 @media(max-width:720px){#view-reference .flag-layout{grid-template-columns:minmax(0,1fr)}.reference-toolbar>input{flex-basis:100%}.reference-toolbar>select,.reference-subtypes{flex:1 1 135px}.reference-subtype-menu{width:240px}}
 @media(prefers-reduced-motion:no-preference){
-  :is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children)>summary::before{transition:transform 150ms ease-out,background-color 150ms ease-out}
+  :is(.story-flow-pane,.story-sidebar>details,.story-filters,.story-tree-children,.story-dialogue-fold)>summary::before{transition:transform 150ms ease-out,background-color 150ms ease-out}
   main>section[id^="view-"]:not([hidden]),
   #story-reader:not([hidden]),
   #result-context .summary{
     animation:index-appear 200ms ease-out;
   }
-  details[data-disclosure-reveal][open]>:not(summary){
-    animation:index-appear 200ms ease-out;
+  @supports selector(::details-content){
+    details:not(.reference-subtypes)::details-content{interpolate-size:allow-keywords}
+    details:not(.reference-subtypes):not([open])::details-content{block-size:0}
+    details:not(.reference-subtypes)[data-disclosure-slide]::details-content{
+      overflow:clip;
+      transition:block-size 200ms ease-in-out,content-visibility 200ms allow-discrete;
+    }
+    details:not(.reference-subtypes)[data-disclosure-slide][open]::details-content{
+      block-size:var(--slide-extent,auto)
+    }
+    .reference-subtypes[data-disclosure-slide]::details-content{
+      transition:content-visibility 200ms allow-discrete
+    }
+    .reference-subtypes[data-disclosure-slide] .reference-subtype-menu{
+      clip-path:inset(0 0 100% 0);transition:clip-path 200ms ease-in-out
+    }
+    .reference-subtypes[data-disclosure-slide][open] .reference-subtype-menu{
+      clip-path:inset(-24px)
+    }
   }
   .story-location-pulse,
   .route-side .route-location-pulse{
@@ -1132,30 +1153,52 @@ else search();
   let storyLocationFrame=0,storyLocationPulse=null;
   const storyMotion=window.matchMedia('(prefers-reduced-motion: no-preference)');
   const disclosureTimers=new WeakMap();
-  function clearDisclosureReveal(details){
+  const contentBox=CSS.supports('selector(::details-content)')&&CSS.supports('transition-behavior','allow-discrete');
+  const intrinsicSlide=CSS.supports('interpolate-size','allow-keywords');
+  function clearDisclosureSlide(details){
     clearTimeout(disclosureTimers.get(details));
     disclosureTimers.delete(details);
-    details.removeAttribute('data-disclosure-reveal');
+    details.removeAttribute('data-disclosure-slide');
+    details.style.removeProperty('--slide-extent');
   }
   document.addEventListener('click',event=>{
-    const summary=event.target.closest('summary');
-    const details=summary?.parentElement;
+    const summary=event.target.closest('summary'),details=summary?.parentElement;
     if(!details?.matches('details')||event.defaultPrevented||event.target.closest('a,button,input,select,textarea,label')) return;
-    clearDisclosureReveal(details);
-    if(details.open||!storyMotion.matches) return;
-    details.setAttribute('data-disclosure-reveal','');
-    disclosureTimers.set(details,setTimeout(()=>clearDisclosureReveal(details),250));
+    if(!storyMotion.matches||!contentBox){clearDisclosureSlide(details);return;}
+    clearTimeout(disclosureTimers.get(details));
+    if(!intrinsicSlide&&!details.matches('.reference-subtypes')&&!details.hasAttribute('data-disclosure-slide')){
+      const wasOpen=details.open;
+      details.open=true;
+      const height=getComputedStyle(details,'::details-content').blockSize;
+      details.style.setProperty('--slide-extent',height);
+      details.open=wasOpen;
+    }
+    details.setAttribute('data-disclosure-slide','');
+    // Establish the starting height before the summary's native activation toggles open.
+    getComputedStyle(details,'::details-content').blockSize;
+    disclosureTimers.set(details,setTimeout(()=>clearDisclosureSlide(details),260));
   });
-  document.addEventListener('toggle',event=>{
-    const details=event.target;
-    if(details.matches('details[data-disclosure-reveal]:not([open])')) clearDisclosureReveal(details);
-  },true);
+  function revealStoryAncestors(target){
+    for(let details=target.closest('details');details;details=details.parentElement.closest('details')){
+      if(disclosureTimers.has(details)) clearDisclosureSlide(details);
+      details.open=true;
+    }
+  }
   function cancelStoryLocation(){
     cancelAnimationFrame(storyLocationFrame);
     storyLocationFrame=0;
     storyLocationPulse?.classList.remove('story-location-pulse');
     storyLocationPulse=null;
   }
+  function interruptStoryScroll(){
+    if(storyLocationFrame) cancelStoryLocation();
+  }
+  for(const type of ['wheel','pointerdown','touchstart']){
+    window.addEventListener(type,interruptStoryScroll,{capture:true,passive:true});
+  }
+  window.addEventListener('keydown',event=>{
+    if(storyLocationFrame&&['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) interruptStoryScroll();
+  },true);
   function storyLocationDelta(top,bottom,first,last,block){
     if(block==='start') return top-first;
     if(block==='center') return (top+bottom-first-last)/2;
@@ -2468,9 +2511,7 @@ else search();
     previous?.classList.remove('story-branch-focus');
     if(previous!==row) previous?.querySelector(':scope > [data-located-requirements]')?.remove();
     if(!row) return;
-    for(let disclosure=row.closest('details');disclosure;disclosure=disclosure.parentElement.closest('details')){
-      disclosure.open=true;
-    }
+    revealStoryAncestors(row);
     row.classList.add('story-branch-focus');
     if(sidebar.contains(row)&&!row.querySelector(':scope > [data-located-requirements]')){
       row.insertAdjacentHTML(row.closest('.story-branch-tree')?'beforeend':'afterbegin',targetRequirementsHTML());
@@ -2970,6 +3011,54 @@ else search();
         writes.map(write=>sceneWriteMarker(write)).join('')+'</ul></div></section>';
     }).join('');
   }
+  const dialogueFoldBreaks={"272":{"61":0},"417":{"24":1},"497":{"5":0},"535":{"16":0},"537":{"16":0,"24":0},"539":{"16":0},"830":{"96":1},"894":{"55":1},"907":{"31":0},"922":{"50":1},"1907":{"43":0,"66":0}};
+  const dialogueFolds=new WeakMap();
+  function foldsForScene(scene,sid){
+    let model=dialogueFolds.get(scene);
+    if(model) return model;
+    model={rows:new Map(),closed:new Set()};
+    const positions=storyBranchPositions[sid]||{},breaks=dialogueFoldBreaks[sid]||{};
+    let chain=[],previousPositions=[];
+    scene.talk.forEach((row,index)=>{
+      const tags=scene.paths[row[2]],currentPositions=positions[index]||[];
+      const limit=Math.min(tags.length,chain.length,breaks[index]??Infinity);
+      let shared=0;
+      while(shared<limit&&chain[shared].tag===tags[shared]&&
+        (currentPositions[shared]??null)===(previousPositions[shared]??null)) shared++;
+      chain=chain.slice(0,shared);
+      for(let depth=shared;depth<tags.length;depth++){
+        chain.push({tag:tags[depth],key:index+'-'+depth});
+      }
+      model.rows.set(row,chain);
+      previousPositions=currentPositions;
+    });
+    dialogueFolds.set(scene,model);
+    return model;
+  }
+
+  function dialogueFoldHTML(scene,talk){
+    const sid=stateReader.script,model=foldsForScene(scene,sid),parts=[];
+    let open=[],previousPid=0;
+    for(const row of talk){
+      const [rid,person,pid]=row;
+      const chain=model.rows.get(row).filter(({tag})=>selectedStoryFilter(scene,scene.tags[tag][0])!==tag);
+      let shared=0;
+      while(shared<open.length&&shared<chain.length&&open[shared]===chain[shared]) shared++;
+      for(let i=open.length;i>shared;i--) parts.push('</details>');
+      for(let depth=shared;depth<chain.length;depth++){
+        const {tag,key}=chain[depth];
+        parts.push('<details class="story-dialogue-fold" data-dialogue-fold="'+key+'"'+
+          (model.closed.has(key)?'':' open')+'><summary style="--fold-depth:'+depth+'">'+storyPathStepHTML(sid,tag)+'</summary>');
+      }
+      if(!pid&&previousPid) parts.push('<div class="story-divider">共通段落</div>');
+      parts.push(lineHTML(rid,person,pid));
+      open=chain;
+      previousPid=pid;
+    }
+    for(let i=open.length;i>0;i--) parts.push('</details>');
+    return parts.join('');
+  }
+
   function storyLogHTML(scene,talk){
     const parts=[];
     if(stateReader.mode==='talk'){
@@ -2981,16 +3070,8 @@ else search();
           (requirements?'<div>'+requirements+'</div>':'')+'</div>');
       }
     }
-    let path=0;
-    for(const [rid,person,pid] of talk){
-      if(pid!==path){
-        const remaining=scene.paths[pid].filter(tag=>selectedStoryFilter(scene,scene.tags[tag][0])!==tag);
-        const label=pid?storyPathStepsHTML(stateReader.script,remaining):'共通段落';
-        if(label) parts.push('<div class="story-divider">'+label+'</div>');
-        path=pid;
-      }
-      parts.push(lineHTML(rid,person,pid));
-    }
+    if(stateReader.mode==='talk') parts.push(dialogueFoldHTML(scene,talk));
+    else for(const [rid,person,pid] of talk) parts.push(lineHTML(rid,person,pid));
     if(!talk.length) parts.push('<p class="story-caption">'+(stateReader.filters.size?'当前筛选没有匹配对白。':'本片段暂无这一类文本，可查看分支或切换片段。')+'</p>');
     if(stateReader.mode==='talk') parts.push(sceneWriteLogHTML(scene,false));
     return parts.join('');
@@ -2998,6 +3079,15 @@ else search();
   function renderLog(keepPosition=false){
     const sid=stateReader.script, scene=scenes[sid], log=$('story-log'), oldTop=log.scrollTop;
     const talk=currentTalk();
+    const previous=dialogueFolds.get(scenes[log.dataset.foldScene]);
+    if(previous){
+      for(const fold of log.querySelectorAll('[data-dialogue-fold]')){
+        const key=fold.dataset.dialogueFold;
+        if(fold.open) previous.closed.delete(key);
+        else previous.closed.add(key);
+      }
+    }
+    log.dataset.foldScene=String(sid);
     log.innerHTML=storyLogHTML(scene,talk);
     log.scrollTop=keepPosition?oldTop:0;
     const focused=stateReader.mode==='talk'&&(stateReader.path||stateReader.requirements?.focused);
@@ -3104,11 +3194,12 @@ else search();
     if(!target) return false;
     log.querySelector('.speaker-line-focus')?.classList.remove('speaker-line-focus');
     log.querySelector('.story-write-line.story-branch-focus')?.classList.remove('story-branch-focus');
+    revealStoryAncestors(target);
     target.classList.add('speaker-line-focus');
     if(deferLocation) return true;
     log.focus({preventScroll:true});
     const divider=target.previousElementSibling;
-    const anchor=includeCondition&&divider?.classList.contains('story-divider')?divider:target;
+    const anchor=includeCondition&&divider?.matches('.story-divider,.story-dialogue-fold>summary')?divider:target;
     const filters=showFilters&&!$('story-filters').hidden?$('story-filters'):null;
     moveToStoryLocation(filters||anchor,filters?{block:'start',pin:anchor}:{},()=>{
       pulseStoryLocation(target);
@@ -3194,6 +3285,7 @@ else search();
     stateReader.requirements=requirements;
     stateReader.filters=new Map(selection.values);
     const panel=$('story-filters');
+    clearDisclosureSlide(panel);
     panel.open=true;
     const message=selection.conflicts.size?'同一判定在此路径中出现多次，完整条件已列在上方。':
       selection.path.length?'已选中对应的分支条件。':'';
@@ -4558,7 +4650,7 @@ else search();
     };
   }
   function restorePosition(saved){
-    for(const details of document.querySelectorAll('details[data-disclosure-reveal]')) clearDisclosureReveal(details);
+    for(const details of document.querySelectorAll('details[data-disclosure-slide]')) clearDisclosureSlide(details);
     const {tab,mode,index,label,ids,page,context}=saved.results;
     openTab(tab);
     const section=$('view-'+tab);
