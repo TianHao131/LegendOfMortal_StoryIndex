@@ -2538,10 +2538,6 @@ else search();
     const origins=diceReaderOrigins.get(scene)?.tags;
     return (origins?.[tag]??tag)===(origins?.[other]??other);
   }
-  function matchesFocusTag(scene,tag,other){
-    const source=diceReaderOrigins.get(scene);
-    return source&&stateReader.path<source.pathCount?sameSourceTag(scene,tag,other):tag===other;
-  }
 
   function dialogueWritePath(scene,rid,pid){
     const path=scene.paths[pid];
@@ -2847,9 +2843,7 @@ else search();
     };
   }
   function matchesReaderPath(scene,pid){
-    const focus=scene.paths[stateReader.path];
     const path=scene.paths[pid];
-    if(focus.length&&!path.slice(0,focus.length).every((id,i)=>matchesFocusTag(scene,id,focus[i]))) return false;
     // A filter only affects lines carrying that group's tag, leaving their shared context visible.
     return path.every(tag=>{
       const selected=stateReader.filters.get(scene.tags[tag][0]);
@@ -3003,7 +2997,7 @@ else search();
     log.innerHTML=storyLogHTML(scene,talk);
     log.scrollTop=keepPosition?oldTop:0;
     const focused=stateReader.mode==='talk'&&(stateReader.path||stateReader.requirements?.focused);
-    $('story-caption').textContent=(stateReader.mode==='talk'?(focused?'选中分支及其共通段落 · ':'按脚本顺序 · ')+talk.length+' 条 · ':'附录 '+talk.length+' 条 · ')+scripts[sid][0];
+    $('story-caption').textContent=(stateReader.mode==='talk'?(stateReader.filters.size?'按当前筛选 · ':'按脚本顺序 · ')+talk.length+' 条 · ':'附录 '+talk.length+' 条 · ')+scripts[sid][0];
     $('story-controls').innerHTML='<button type="button" data-story-mode="talk"'+(stateReader.mode==='talk'?' class="primary"':'')+'>对白</button>'+
       '<button type="button" data-story-mode="other"'+(stateReader.mode==='other'?' class="primary"':'')+'>传奇与其余文本 '+scene.other.length+'</button>'+
       '<button type="button" data-story-export="1"'+(!talk.length?' disabled':'')+'>导出当前记录</button>'+
